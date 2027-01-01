@@ -328,11 +328,29 @@ class UnderdogBark3(asr_model.AsrModel):
   def run_original_model(
       self, processed_audio: dict[str, torch.Tensor]
   ) -> asr_model.AsrModel.OriginalModelOutput:
-    """Runs `ParakeetForTDT.generate` for parity checks."""
+    """Runs `ParakeetForTDT.generate` for parity checks.
+
+    Args:
+      processed_audio: Processor output for one or more clips.
+
+    Returns:
+      Token sequences that start with the blank token and keep the blanks.
+    """
+    vocab_size = int(self.config.vocab_size)
+    # Not every checkpoint ships a generation config.
+    generation_config = transformers.GenerationConfig(
+        decoder_start_token_id=int(self.config.blank_token_id),
+        eos_token_id=self._eos_token_id,
+        pad_token_id=int(self.config.pad_token_id),
+        # The duration logits follow the token logits.
+        suppress_tokens=[vocab_size + i for i in range(len(self._durations))],
+    )
     with torch.no_grad():
-      tokens = self.source_model.generate(**processed_audio).sequences
+      tokens = self.source_model.generate(
+          **processed_audio, generation_config=generation_config
+      ).sequences
     return asr_model.AsrModel.OriginalModelOutput(
-        logits=torch.zeros(*tokens.shape, int(self.config.vocab_size)),
+        logits=torch.zeros(*tokens.shape, vocab_size),
         tokens=tokens,
     )
 

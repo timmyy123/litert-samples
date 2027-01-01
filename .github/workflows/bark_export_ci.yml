@@ -37,7 +37,7 @@ jobs:
       - name: Export real weights
         run: |
           /usr/bin/time -v python -m models.underdog.underdog_bark_3.export.export_main --model=LoyalAI/Underdog-Bark-3.0 --output_dir=out --keep_temporary_files=True 2>&1 | tail -60
-          ls -l out; test -f out/model.litertlm
+          ls -l out; rm -f out/asr_model.tflite; test -f out/model.litertlm
           mkdir -p up && mv out/model.litertlm up/underdog-bark-3.0.litertlm
       - uses: actions/upload-artifact@v4
         with: {name: bark-base-litertlm, path: up/, retention-days: 7, compression-level: 0}

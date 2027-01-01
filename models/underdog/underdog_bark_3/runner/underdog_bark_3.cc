@@ -60,7 +60,7 @@ GetUnderdogBark3SessionFactory(
     const MessageLite* absl_nullable metadata, ::litert::Environment& env,
     ::litert::Options& options,
     std::shared_ptr<lm::ModelResources> absl_nullable lm_resources) {
-  // The model detects the spoken language itself, so no session option applies.
+  // The model transcribes English only, so no session option applies.
   (void)session_config;
   if (!absl::c_linear_search(kModelNames, model_name)) {
     return absl::InvalidArgumentError(

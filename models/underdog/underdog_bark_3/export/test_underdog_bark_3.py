@@ -223,6 +223,21 @@ class UnderdogBark3ExportTest(absltest.TestCase):
             ),
         )
 
+  def test_reference_generation(self):
+    """Runs the reference model without a generation config."""
+    ckpt_dir = os.path.join(self.create_tempdir().full_path, 'hello')
+    test_fixtures.write_tiny_checkpoint(ckpt_dir, constant_hello=True)
+    model = bark_lib.UnderdogBark3(ckpt_dir, window_seconds=_WINDOW_SECONDS)
+    processed = model.feature_extractor(
+        _make_audio(16000), sampling_rate=16000, return_tensors='pt'
+    )
+    tokens = model.run_original_model(dict(processed)).tokens[0].tolist()
+    # One second has 100 mel frames, which give 13 encoder frames.
+    self.assertEqual(
+        tokens,
+        [test_fixtures.BLANK_TOKEN_ID] + [test_fixtures.HELLO_TOKEN_ID] * 13,
+    )
+
   def test_export_bundle_contents_and_parity(self):
     """Exports FP32 and INT8 bundles and checks metadata and outputs."""
     root = self.create_tempdir().full_path

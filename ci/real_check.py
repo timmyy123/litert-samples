@@ -59,7 +59,7 @@ tot = {k: [0, 0] for k in ('reference', 'new', 'published')}; same = {'new=refer
 for i, (a, ref) in enumerate(clips):
     if len(a) <= 479840:
         x = tok._processor(audio=[a], sampling_rate=16000, return_tensors='pt')
-        R = tok.decode(m.run_original_model(dict(x)).tokens)[0].strip()
+        R = tok.decode([[int(k) for k in m.run_original_model(dict(x)).tokens[0] if int(k) not in (3, 8192)]])[0].strip()
     else: R = None
     T = {'reference': R, 'new': N.text(a), 'published': O.text(a)}
     for k, v in T.items():
