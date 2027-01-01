@@ -1,0 +1,58 @@
+name: bark-android-ci
+on:
+  push:
+    branches: [ci-bark-android]
+permissions:
+  contents: read
+concurrency:
+  group: bark-android-ci
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: bazel-contrib/setup-bazel@0.19.0
+      - name: Toolchains
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh && chmod +x llvm.sh && sudo ./llvm.sh 19
+          sudo apt-get install -y --no-install-recommends libc++-19-dev libc++abi-19-dev
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36" "build-tools;36.1.0" "ndk;27.3.13750724" > /dev/null
+          echo "ANDROID_SDK_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> $GITHUB_ENV
+          echo "ANDROID_API_LEVEL=36" >> $GITHUB_ENV
+          echo "ANDROID_BUILD_TOOLS_VERSION=36.1.0" >> $GITHUB_ENV
+          echo "ANDROID_NDK_API_LEVEL=26" >> $GITHUB_ENV
+          echo "CLANG_COMPILER_PATH=/usr/lib/llvm-19/bin/clang" >> $GITHUB_ENV
+      - name: Configure
+        run: |
+          export PYTHON_BIN_PATH=$(which python3)
+          export PYTHON_LIB_PATH=$(python3 -c 'import site; print(site.getsitepackages()[0])')
+          export TF_NEED_ROCM=0 TF_NEED_CUDA=0 TF_NEED_CLANG=1 CC_OPT_FLAGS='-Wno-sign-compare' TF_SET_ANDROID_WORKSPACE=1
+          yes "" | python3 configure.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bazel-bark-android
+          key: bark-android-${{ github.sha }}
+          restore-keys: bark-android-
+      - name: Build runner
+        run: |
+          bazel build --config=omni --config=android_arm64 -c opt --nocheck_visibility \
+            --disk_cache=$HOME/.cache/bazel-bark-android \
+            //models/underdog/underdog_bark_3/runner:underdog_bark_3_runner
+          mkdir -p up
+          cp -L bazel-bin/models/underdog/underdog_bark_3/runner/underdog_bark_3_runner up/
+          find -L bazel-bin/models/underdog/underdog_bark_3/runner/underdog_bark_3_runner.runfiles -name '*.so' -exec cp -Lv {} up/ \; || true
+          ls -l up
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.cache/bazel-bark-android
+          key: bark-android-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with: {name: bark-runner-android, path: up/, retention-days: 7}
