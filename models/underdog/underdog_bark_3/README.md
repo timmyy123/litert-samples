@@ -1,6 +1,6 @@
 # Underdog Bark 3.0 (LiteRT Omni)
 
-C++ runtime and standalone CLI runner for
+C++ runtime, standalone CLI runner, and Python exporter for
 [LoyalAI/Underdog-Bark-3.0](https://huggingface.co/LoyalAI/Underdog-Bark-3.0), a
 0.6B English FastConformer-TDT **Speech-to-Text (ASR)** model with punctuation
 and capitalization. The Plus and Pro variants share the same architecture and run
@@ -67,6 +67,16 @@ number of mel frames in the window: `1000` (10 s) or `3000` (30 s).
 ```text
 models/underdog/underdog_bark_3/
 ├── README.md                             # This file
+├── export/
+│   ├── requirements.txt                  # Standalone Python dependencies
+│   ├── export_main.py                    # CLI entrypoint
+│   ├── extension.py                      # export_hf ModelExtension and export()
+│   ├── underdog_bark_3.py                # AsrModel, metadata, recipe, and export task
+│   ├── modules.py                        # Exportable frontend, encoder, and decoder
+│   ├── bark_checkpoint.py                # Reader for packed .bark checkpoints
+│   ├── test_fixtures.py                  # Tiny synthetic checkpoints
+│   ├── test_underdog_bark_3.py           # Parity, metadata, and quantization tests
+│   └── export_and_run_test.py            # Exporter to C++ runner test
 └── runner/
     ├── BUILD                             # Proto, per-stage cc_library, runner, and cc_test targets
     ├── underdog_bark_3.proto             # UnderdogBark3 protobuf schema (custom_model = 100)
@@ -82,6 +92,41 @@ models/underdog/underdog_bark_3/
     ├── underdog_bark_3_test.cc           # OmniRegistry, OmniEngine, and metadata tests
     └── underdog_bark_3_runner_test.cc    # In-process and CLI binary tests
 ```
+
+## Export
+
+Install the dependencies and generate the Python protobuf bindings from the
+repository root:
+
+```bash
+pip install -r models/underdog/underdog_bark_3/export/requirements.txt
+protoc --python_out=. \
+  models/underdog/underdog_bark_3/runner/underdog_bark_3.proto
+```
+
+Then export a bundle to `/tmp/underdog_bark_3_out/model.litertlm`:
+
+```bash
+python3 -m models.underdog.underdog_bark_3.export.export_main \
+  --model=LoyalAI/Underdog-Bark-3.0 \
+  --output_dir=/tmp/underdog_bark_3_out
+```
+
+<!-- mdformat off(prevent table wrapping) -->
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--model` | `LoyalAI/Underdog-Bark-3.0` | Hugging Face repo ID, checkpoint directory, or `.bark` file. Use `LoyalAI/Underdog-Bark-3.0-Plus` or `LoyalAI/Underdog-Bark-3.0-Pro` for the other variants. |
+| `--window_seconds` | `10,30` | Window lengths to export, in ascending order. All windows share one copy of the weights. |
+| `--quantization_recipe` | `bark_dynamic_wi8_afp32` | INT8 weights with float activations. The audio frontend and the depthwise convolutions stay in float. Use `none` for FP32. |
+| `--tokenizer` | `nvidia/parakeet-tdt-0.6b-v3` | Tokenizer for checkpoints that ship without one. |
+| `--dry_run` | `False` | Print the resolved export plan without loading weights. |
+
+<!-- mdformat on -->
+
+The checkpoints use the `parakeet_tdt` architecture. Importing this exporter
+replaces the built-in `parakeet_tdt` extension of `litert-torch` in the current
+process.
 
 ## Run Inference
 
@@ -111,4 +156,5 @@ on-disk backend caching).
 
 ```bash
 bazel test --config=omni //models/underdog/underdog_bark_3/runner:all
+python3 -m models.underdog.underdog_bark_3.export.test_underdog_bark_3
 ```
