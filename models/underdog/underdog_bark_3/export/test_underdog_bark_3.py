@@ -90,6 +90,26 @@ class BarkCheckpointTest(absltest.TestCase):
         bark_checkpoint.prepare_checkpoint(ckpt_dir, root), ckpt_dir
     )
 
+  def test_symlinked_checkpoint_loads(self):
+    """Covers caches that link to weights outside of the checkpoint."""
+    root = self.create_tempdir().full_path
+    store_dir = os.path.join(root, 'store')
+    test_fixtures.write_tiny_checkpoint(store_dir)
+    cache_dir = os.path.join(root, 'cache')
+    os.makedirs(cache_dir)
+    for name in os.listdir(store_dir):
+      os.symlink(os.path.join(store_dir, name), os.path.join(cache_dir, name))
+    with self.assertRaisesRegex(ValueError, 'escapes'):
+      bark_lib.UnderdogBark3(cache_dir)
+
+    out_dir = os.path.join(root, 'out')
+    os.makedirs(out_dir)
+    self.assertEqual(
+        bark_checkpoint.prepare_checkpoint(cache_dir, out_dir), out_dir
+    )
+    self.assertCountEqual(os.listdir(out_dir), os.listdir(store_dir))
+    bark_lib.UnderdogBark3(out_dir)
+
   def test_rejects_damaged_bark_files(self):
     root = self.create_tempdir().full_path
     state = {'x': torch.ones(4)}
