@@ -42,7 +42,9 @@ jobs:
           restore-keys: bark-android-
       - name: Build runner
         run: |
-          bazel build --config=omni --config=android_arm64 -c opt --nocheck_visibility \
+          bazel build --config=android_arm64 --config=omni -c opt --nocheck_visibility \
+            --incompatible_enable_cc_toolchain_resolution --incompatible_enable_android_toolchain_resolution \
+            --legacy_whole_archive=0 \
             --copt=-DABSL_FLAGS_STRIP_NAMES=0 --copt=-ULITERT_DISABLE_OPENCL_SUPPORT --define=litert_enable_ynnpack=false \
             --disk_cache=$HOME/.cache/bazel-bark-android \
             //models/underdog/underdog_bark_3/runner:underdog_bark_3_runner
