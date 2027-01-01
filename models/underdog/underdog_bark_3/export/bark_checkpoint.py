@@ -202,15 +202,29 @@ def load_bark(
   return tensors, config
 
 
-def _resolve_source(model: str) -> str:
+def _resolve_source(model: str, config_only: bool) -> str:
   """Returns a local `.bark` file or checkpoint directory for `model`."""
   if os.path.exists(model):
     return model
   import huggingface_hub  # pylint: disable=g-import-not-at-top
 
-  return huggingface_hub.snapshot_download(
-      model, allow_patterns=[BARK_FILENAME, '*.safetensors', '*.json']
-  )
+  patterns = [BARK_FILENAME, '*.json']
+  if not config_only:
+    patterns.append('*.safetensors')
+  return huggingface_hub.snapshot_download(model, allow_patterns=patterns)
+
+
+def _link_files(source_dir: str, output_dir: str) -> None:
+  """Hard-links the files of `source_dir`, or copies them across devices."""
+  for entry in os.scandir(source_dir):
+    if not entry.is_file():
+      continue
+    source = os.path.realpath(entry.path)
+    target = os.path.join(output_dir, entry.name)
+    try:
+      os.link(source, target)
+    except OSError:
+      shutil.copyfile(source, target)
 
 
 def _copy_tokenizer(source_dir: str, tokenizer: str, output_dir: str) -> None:
@@ -243,22 +257,28 @@ def prepare_checkpoint(
 
   Args:
     model: Hugging Face repo ID, checkpoint directory, or `.bark` file.
-    output_dir: Existing directory that receives an expanded `.bark` file.
+    output_dir: Existing empty directory for an expanded `.bark` file, or for
+      the files of a checkpoint that consists of symbolic links. The Hugging
+      Face cache may link to files outside of the repository's cache directory,
+      which the checkpoint loader rejects.
     tokenizer: Repo ID or directory of the tokenizer for checkpoints that ship
       without one.
     config_only: When True, writes `config.json` but no weights or tokenizer.
 
   Returns:
-    `model`'s own directory when it already is a complete safetensors
-    checkpoint, otherwise `output_dir`.
+    `model`'s own directory when it already is a safetensors checkpoint with
+    regular files, otherwise `output_dir`.
   """
-  source = _resolve_source(model)
+  source = _resolve_source(model, config_only)
   source_dir = source if os.path.isdir(source) else os.path.dirname(source)
   bark_path = source
   if os.path.isdir(source):
     bark_path = os.path.join(source, BARK_FILENAME)
     if not os.path.isfile(bark_path):
-      return source
+      if not any(entry.is_symlink() for entry in os.scandir(source)):
+        return source
+      _link_files(source, output_dir)
+      return output_dir
 
   tensors, config = load_bark(bark_path, config_only=config_only)
   with open(

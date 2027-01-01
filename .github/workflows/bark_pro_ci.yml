@@ -1,11 +1,11 @@
-name: bark-variants-ci
+name: bark-pro-ci
 on:
   push:
-    branches: [ci-bark-variants]
+    branches: [ci-bark-pro]
 permissions:
   contents: read
 concurrency:
-  group: bark-variants-ci
+  group: bark-pro-ci
   cancel-in-progress: true
 env:
   PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix: {variant: [Plus, Pro]}
+      matrix: {variant: [Pro]}
     steps:
       - uses: actions/checkout@v4
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
