@@ -43,6 +43,7 @@ jobs:
       - name: Build runner
         run: |
           bazel build --config=omni --config=android_arm64 -c opt --nocheck_visibility \
+            --copt=-DABSL_FLAGS_STRIP_NAMES=0 --copt=-ULITERT_DISABLE_OPENCL_SUPPORT --define=litert_enable_ynnpack=false \
             --disk_cache=$HOME/.cache/bazel-bark-android \
             //models/underdog/underdog_bark_3/runner:underdog_bark_3_runner
           mkdir -p up
