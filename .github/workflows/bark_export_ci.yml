@@ -1,0 +1,48 @@
+name: bark-export-ci
+on:
+  push:
+    branches: [ci-bark-export]
+permissions:
+  contents: read
+concurrency:
+  group: bark-export-ci
+  cancel-in-progress: true
+env:
+  PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [BarkCheckpointTest, UnderdogBark3ExportTest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11', cache: pip, cache-dependency-path: models/underdog/underdog_bark_3/export/requirements.txt}
+      - run: pip install -q -r models/underdog/underdog_bark_3/export/requirements.txt grpcio-tools && pip list 2>/dev/null | grep -iE 'litert|torch|transformers|constriction'
+      - run: python -m grpc_tools.protoc -I. --python_out=. models/underdog/underdog_bark_3/runner/underdog_bark_3.proto
+      - run: python -m models.underdog.underdog_bark_3.export.test_underdog_bark_3 ${{ matrix.test }}
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc; df -h / /mnt; free -g; nproc
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11', cache: pip, cache-dependency-path: models/underdog/underdog_bark_3/export/requirements.txt}
+      - run: pip install -q -r models/underdog/underdog_bark_3/export/requirements.txt grpcio-tools pyarrow soundfile
+      - run: python -m grpc_tools.protoc -I. --python_out=. models/underdog/underdog_bark_3/runner/underdog_bark_3.proto
+      - name: Export real weights
+        run: |
+          /usr/bin/time -v python -m models.underdog.underdog_bark_3.export.export_main --model=LoyalAI/Underdog-Bark-3.0 --output_dir=out --keep_temporary_files=True 2>&1 | tail -60
+          ls -l out; test -f out/model.litertlm
+          mkdir -p up && mv out/model.litertlm up/underdog-bark-3.0.litertlm
+      - uses: actions/upload-artifact@v4
+        with: {name: bark-base-litertlm, path: up/, retention-days: 7, compression-level: 0}
+      - name: Compare transcripts
+        run: python ci/real_check.py LoyalAI/Underdog-Bark-3.0 out/asr_model_quantized.tflite clips
+        env: {PYTHONPATH: .}
+      - uses: actions/upload-artifact@v4
+        with: {name: bark-base-clips, path: clips/, retention-days: 7}
