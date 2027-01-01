@@ -1,0 +1,58 @@
+name: bark-ci
+on:
+  push:
+    branches: [ci-bark]
+permissions:
+  contents: read
+concurrency:
+  group: bark-ci
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q clang-format
+          curl -sSfL -o buildifier https://github.com/bazelbuild/buildtools/releases/download/v8.2.1/buildifier-linux-amd64
+          chmod +x buildifier
+          rc=0
+          ./buildifier -mode=diff -lint=warn models/underdog/underdog_bark_3/runner/BUILD || rc=1
+          for f in models/underdog/underdog_bark_3/runner/*.{h,cc,proto}; do
+            clang-format --style='{BasedOnStyle: Google, SortIncludes: Never}' "$f" | diff -u "$f" - || rc=1
+          done
+          exit $rc
+  runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: bazel-contrib/setup-bazel@0.19.0
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/bazel-omni
+          key: bark-${{ github.sha }}
+          restore-keys: bark-
+      - name: Test
+        run: |
+          unset ANDROID_HOME ANDROID_NDK ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_SDK_ROOT
+          mkdir -p ~/.cache/bazel-omni
+          bazel test --config=omni --disk_cache=$HOME/.cache/bazel-omni --keep_going --test_output=errors //models/underdog/underdog_bark_3/runner:all
+      - name: Exporter to runner
+        if: always()
+        run: |
+          pip install -q --extra-index-url https://download.pytorch.org/whl/cpu -r models/underdog/underdog_bark_3/export/requirements.txt grpcio-tools
+          python -m grpc_tools.protoc -I. --python_out=. models/underdog/underdog_bark_3/runner/underdog_bark_3.proto
+          D=$PWD/rf/litert/models/underdog/underdog_bark_3; mkdir -p $D/export $D/runner
+          cp -L bazel-bin/models/underdog/underdog_bark_3/runner/underdog_bark_3_runner $D/runner/
+          printf '#!/bin/bash\nexport PYTHONPATH=%s\nexec python -m models.underdog.underdog_bark_3.export.export_main "$@"\n' "$PWD" > $D/export/export_main; chmod +x $D/export/export_main
+          TEST_SRCDIR=$PWD/rf TEST_WORKSPACE=litert python -m models.underdog.underdog_bark_3.export.export_and_run_test
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.cache/bazel-omni
+          key: bark-${{ github.sha }}
