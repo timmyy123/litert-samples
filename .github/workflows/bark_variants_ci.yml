@@ -1,0 +1,32 @@
+name: bark-variants-ci
+on:
+  push:
+    branches: [ci-bark-variants]
+permissions:
+  contents: read
+concurrency:
+  group: bark-variants-ci
+  cancel-in-progress: true
+env:
+  PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: {variant: [Plus, Pro]}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11', cache: pip, cache-dependency-path: models/underdog/underdog_bark_3/export/requirements.txt}
+      - run: pip install -q -r models/underdog/underdog_bark_3/export/requirements.txt grpcio-tools pyarrow soundfile
+      - run: python -m grpc_tools.protoc -I. --python_out=. models/underdog/underdog_bark_3/runner/underdog_bark_3.proto
+      - name: Export real weights
+        run: |
+          python -m models.underdog.underdog_bark_3.export.export_main --model=LoyalAI/Underdog-Bark-3.0-${{ matrix.variant }} --output_dir=out --keep_temporary_files=True 2>&1 | tail -40
+          ls -l out; rm -f out/asr_model.tflite; test -f out/model.litertlm
+      - name: Compare transcripts
+        run: python ci/real_check.py LoyalAI/Underdog-Bark-3.0-${{ matrix.variant }} out/asr_model_quantized.tflite clips
+        env: {PYTHONPATH: .}
